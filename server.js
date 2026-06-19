@@ -120,9 +120,13 @@ function outputHeight(srcW, srcH, width) {
  * @returns {Promise<{extraFilters: string[], cleanup: () => Promise<void>}>}
  */
 async function buildSubtitles(subtitles, outH, tagId) {
-  if (!Array.isArray(subtitles) || subtitles.length === 0) {
-    return { extraFilters: [], cleanup: async () => {} };
-  }
+  const noop = { extraFilters: [], cleanup: async () => {} };
+  if (!Array.isArray(subtitles) || subtitles.length === 0) return noop;
+
+  // 先に有効な字幕（本文あり）だけ集める。1つも無ければフォント不要。
+  const valid = subtitles.filter((s) => String(s.text ?? '').trim());
+  if (valid.length === 0) return noop;
+
   const font = await resolveFont();
   if (!font) {
     const err = new Error(fontHint());
@@ -133,15 +137,14 @@ async function buildSubtitles(subtitles, outH, tagId) {
   const textfiles = [];
   const specs = [];
   let i = 0;
-  for (const s of subtitles) {
-    const text = String(s.text ?? '').replace(/\r\n/g, '\n');
-    if (!text.trim()) continue;
+  for (const s of valid) {
+    const text = String(s.text).replace(/\r\n/g, '\n');
     const tf = path.join(TMP_DIR, `sub-${tagId}-${i}.txt`);
     await writeFile(tf, text, 'utf8');
     textfiles.push(tf);
 
-    const sizeFrac = clamp(Number(s.sizeFrac), 0.01, 0.5);
-    const fontSize = (outH || 100) * (Number.isFinite(sizeFrac) ? sizeFrac : 0.07);
+    const sizeFrac = clamp(Number(s.sizeFrac) || 0.07, 0.01, 0.5);
+    const fontSize = (outH || 100) * sizeFrac;
     specs.push({
       textfile: tf,
       fontSize,
@@ -157,11 +160,10 @@ async function buildSubtitles(subtitles, outH, tagId) {
     i++;
   }
 
-  const extraFilters = specs.length ? buildSubtitleFilters(specs, font) : [];
   const cleanup = async () => {
     for (const tf of textfiles) await rm(tf, { force: true });
   };
-  return { extraFilters, cleanup };
+  return { extraFilters: buildSubtitleFilters(specs, font), cleanup };
 }
 
 /** POST /api/convert : 2パスでGIFを生成 */

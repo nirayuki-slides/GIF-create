@@ -435,30 +435,32 @@ function createSubtitleEditor({ overlay, listEl, addBtn, getDuration }) {
 
   function makeDraggable(s) {
     const el = s.el;
-    let dragging = false;
     const point = (e) => (e.touches ? e.touches[0] : e);
-    const onDown = (e) => {
-      dragging = true;
-      selectOnly(s);
-      e.preventDefault();
-    };
     const onMove = (e) => {
-      if (!dragging) return;
       const r = overlay.getBoundingClientRect();
       const p = point(e);
       s.xFrac = clamp01((p.clientX - r.left) / r.width);
       s.yFrac = clamp01((p.clientY - r.top) / r.height);
       renderOverlay(s);
+      e.preventDefault();
     };
     const onUp = () => {
-      dragging = false;
+      // ドラッグ中だけリスナーを張り、離したら外す（蓄積を防ぐ）
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('touchend', onUp);
+    };
+    const onDown = (e) => {
+      selectOnly(s);
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('touchmove', onMove, { passive: false });
+      window.addEventListener('mouseup', onUp);
+      window.addEventListener('touchend', onUp);
+      e.preventDefault();
     };
     el.addEventListener('mousedown', onDown);
     el.addEventListener('touchstart', onDown, { passive: false });
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('touchmove', onMove, { passive: false });
-    window.addEventListener('mouseup', onUp);
-    window.addEventListener('touchend', onUp);
   }
 
   function createRow(s) {
