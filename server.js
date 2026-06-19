@@ -1,12 +1,13 @@
 import express from 'express';
 import multer from 'multer';
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, readdir, stat } from 'node:fs/promises';
+import { mkdir, rm, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { probe, videoToGif, imagesToGif, normalizeFrames } from './lib/ffmpeg.js';
+import { probe, videoToGif, imagesToGif, normalizeFrames, buildSubtitleFilters } from './lib/ffmpeg.js';
 import { checkFfmpeg, installHint } from './lib/ffmpeg-check.js';
+import { resolveFont, fontHint } from './lib/font.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const TMP_DIR = path.join(__dirname, 'tmp');
@@ -82,7 +83,7 @@ app.post('/api/upload', upload.single('video'), async (req, res) => {
   const id = path.basename(req.file.filename).replace(/^src-/, '').replace(/\.[^.]+$/, '');
   try {
     const meta = await probe(req.file.path);
-    sources.set(id, req.file.path);
+    sources.set(id, { path: req.file.path, width: meta.width, height: meta.height });
     res.json({
       id,
       duration: meta.duration,
@@ -95,11 +96,79 @@ app.post('/api/upload', upload.single('video'), async (req, res) => {
   }
 });
 
+function clamp(n, lo, hi) {
+  if (!Number.isFinite(n)) return lo;
+  return Math.min(hi, Math.max(lo, n));
+}
+
+/** drawtext に渡す色は名前 / 0xRRGGBB / #RRGGBB（+@alpha）のみ許可。 */
+function sanitizeColor(c) {
+  if (typeof c !== 'string') return null;
+  return /^[#0-9A-Za-z@.]+$/.test(c) ? c : null;
+}
+
+/** 出力GIFの高さ(px)を、指定横幅と元アスペクト比から求める。 */
+function outputHeight(srcW, srcH, width) {
+  if (!srcW || !srcH) return width || 0;
+  const w = width && width > 0 ? width : srcW;
+  return Math.round((w * srcH) / srcW);
+}
+
+/**
+ * リクエストの subtitles から drawtext フィルタ列と後始末関数を作る。
+ * フォント未検出時は statusCode 400 のエラーを投げる。
+ * @returns {Promise<{extraFilters: string[], cleanup: () => Promise<void>}>}
+ */
+async function buildSubtitles(subtitles, outH, tagId) {
+  if (!Array.isArray(subtitles) || subtitles.length === 0) {
+    return { extraFilters: [], cleanup: async () => {} };
+  }
+  const font = await resolveFont();
+  if (!font) {
+    const err = new Error(fontHint());
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const textfiles = [];
+  const specs = [];
+  let i = 0;
+  for (const s of subtitles) {
+    const text = String(s.text ?? '').replace(/\r\n/g, '\n');
+    if (!text.trim()) continue;
+    const tf = path.join(TMP_DIR, `sub-${tagId}-${i}.txt`);
+    await writeFile(tf, text, 'utf8');
+    textfiles.push(tf);
+
+    const sizeFrac = clamp(Number(s.sizeFrac), 0.01, 0.5);
+    const fontSize = (outH || 100) * (Number.isFinite(sizeFrac) ? sizeFrac : 0.07);
+    specs.push({
+      textfile: tf,
+      fontSize,
+      color: sanitizeColor(s.color) || 'white',
+      xFrac: clamp(Number(s.xFrac ?? 0.5), 0, 1),
+      yFrac: clamp(Number(s.yFrac ?? 0.9), 0, 1),
+      outline: s.outline !== false,
+      outlineColor: sanitizeColor(s.outlineColor) || 'black',
+      borderW: Math.max(1, fontSize * 0.08),
+      startSec: Number(s.startSec) || 0,
+      endSec: Number(s.endSec) || 0,
+    });
+    i++;
+  }
+
+  const extraFilters = specs.length ? buildSubtitleFilters(specs, font) : [];
+  const cleanup = async () => {
+    for (const tf of textfiles) await rm(tf, { force: true });
+  };
+  return { extraFilters, cleanup };
+}
+
 /** POST /api/convert : 2パスでGIFを生成 */
 app.post('/api/convert', async (req, res) => {
-  const { id, startSec, endSec, fps, width, dither, loop } = req.body || {};
-  const inputPath = sources.get(id);
-  if (!inputPath) {
+  const { id, startSec, endSec, fps, width, dither, loop, subtitles } = req.body || {};
+  const src = sources.get(id);
+  if (!src) {
     return res.status(404).json({ error: '元動画が見つかりません。アップロードし直してください。' });
   }
 
@@ -122,9 +191,14 @@ app.post('/api/convert', async (req, res) => {
   const palettePath = path.join(TMP_DIR, `palette-${outId}.png`);
   const outputPath = path.join(TMP_DIR, `out-${outId}.gif`);
 
+  let cleanupSubs = async () => {};
   try {
+    const outH = outputHeight(src.width, src.height, widthNum);
+    const subs = await buildSubtitles(subtitles, outH, outId);
+    cleanupSubs = subs.cleanup;
+
     const { size } = await videoToGif({
-      inputPath,
+      inputPath: src.path,
       palettePath,
       outputPath,
       startSec: start,
@@ -133,6 +207,7 @@ app.post('/api/convert', async (req, res) => {
       width: widthNum,
       dither: dither !== false,
       loop: loop !== false,
+      extraFilters: subs.extraFilters,
     });
     outputs.set(outId, outputPath);
     // 中間パレットは不要なので削除
@@ -141,7 +216,9 @@ app.post('/api/convert', async (req, res) => {
   } catch (err) {
     await rm(palettePath, { force: true });
     await rm(outputPath, { force: true });
-    res.status(500).json({ error: err.message });
+    res.status(err.statusCode || 500).json({ error: err.message });
+  } finally {
+    await cleanupSubs();
   }
 });
 
@@ -168,7 +245,7 @@ app.post('/api/upload-images', prepareImageGroup, uploadImages.array('images', 5
 
   try {
     const meta = await probe(paths[0]); // 画像でも width/height は取れる
-    imageSources.set(req.groupId, { paths });
+    imageSources.set(req.groupId, { paths, width: meta.width, height: meta.height });
     res.json({ id: req.groupId, count: paths.length, width: meta.width, height: meta.height });
   } catch (err) {
     await rm(path.join(TMP_DIR, `imgsrc-${req.groupId}`), { recursive: true, force: true });
@@ -178,7 +255,7 @@ app.post('/api/upload-images', prepareImageGroup, uploadImages.array('images', 5
 
 /** POST /api/convert-images : 連番画像を2パスでGIF化 */
 app.post('/api/convert-images', async (req, res) => {
-  const { id, fps, width, dither, loop } = req.body || {};
+  const { id, fps, width, dither, loop, subtitles } = req.body || {};
   const group = imageSources.get(id);
   if (!group) {
     return res.status(404).json({ error: '画像が見つかりません。アップロードし直してください。' });
@@ -198,7 +275,12 @@ app.post('/api/convert-images', async (req, res) => {
   const palettePath = path.join(TMP_DIR, `palette-${outId}.png`);
   const outputPath = path.join(TMP_DIR, `out-${outId}.gif`);
 
+  let cleanupSubs = async () => {};
   try {
+    const outH = outputHeight(group.width, group.height, widthNum);
+    const subs = await buildSubtitles(subtitles, outH, outId);
+    cleanupSubs = subs.cleanup;
+
     const { pattern } = await normalizeFrames(group.paths, framesDir);
     const { size } = await imagesToGif({
       pattern,
@@ -208,6 +290,7 @@ app.post('/api/convert-images', async (req, res) => {
       width: widthNum,
       dither: dither !== false,
       loop: loop !== false,
+      extraFilters: subs.extraFilters,
     });
     outputs.set(outId, outputPath);
     await rm(framesDir, { recursive: true, force: true });
@@ -217,7 +300,9 @@ app.post('/api/convert-images', async (req, res) => {
     await rm(framesDir, { recursive: true, force: true });
     await rm(palettePath, { force: true });
     await rm(outputPath, { force: true });
-    res.status(500).json({ error: err.message });
+    res.status(err.statusCode || 500).json({ error: err.message });
+  } finally {
+    await cleanupSubs();
   }
 });
 

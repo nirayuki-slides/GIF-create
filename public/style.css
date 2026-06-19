@@ -125,6 +125,85 @@ video {
   border-radius: 8px;
   background: #000;
   max-height: 360px;
+  display: block;
+}
+
+/* stage: プレビュー + 字幕オーバーレイ */
+.stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+.stage #imgPreviewMain {
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 8px;
+  background: #000;
+  display: block;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* 子要素のみ操作可能 */
+}
+.sub-overlay {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+  transform: translate(-50%, -50%);
+  white-space: pre;
+  line-height: 1.1;
+  font-weight: 700;
+  user-select: none;
+  font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  text-align: center;
+}
+.sub-overlay.selected { outline: 1px dashed rgba(255,255,255,0.7); }
+
+/* 字幕リスト */
+.sub-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.sub-item {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--bg);
+}
+.sub-item textarea {
+  width: 100%;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+  min-height: 38px;
+  margin-bottom: 8px;
+}
+.sub-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; font-size: 0.8rem; }
+.sub-row label { display: flex; align-items: center; gap: 5px; }
+.sub-row input[type="number"] { width: 64px; }
+.sub-row input[type="range"] { width: 90px; }
+.sub-row input[type="color"] {
+  width: 28px; height: 24px; padding: 0;
+  border: 1px solid var(--border); border-radius: 4px; background: none; cursor: pointer;
+}
+.sub-presets { display: flex; gap: 4px; }
+.sub-presets button {
+  font-family: inherit; font-size: 0.75rem;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--border); border-radius: 5px;
+  padding: 3px 7px; cursor: pointer;
+}
+.sub-presets button:hover { border-color: var(--accent); }
+.sub-del {
+  margin-left: auto;
+  font-family: inherit; font-size: 0.75rem;
+  background: #2a1a1d; color: var(--error);
+  border: 1px solid #5a2a2e; border-radius: 5px;
+  padding: 3px 8px; cursor: pointer;
 }
 .meta { color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
 

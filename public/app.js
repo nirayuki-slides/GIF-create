@@ -80,6 +80,16 @@ const endRange = $('endRange');
 const startLabel = $('startLabel');
 const endLabel = $('endLabel');
 
+// 動画用 字幕エディタ。表示時間の既定はトリミング後の長さ。
+const videoSubs = createSubtitleEditor({
+  overlay: $('videoOverlay'),
+  listEl: $('videoSubList'),
+  addBtn: $('videoSubAdd'),
+  getDuration: () => Math.max(0, Number(endRange.value) - Number(startRange.value)),
+});
+// 動画の表示サイズが決まったら字幕プレビューを再計算
+video.addEventListener('loadedmetadata', () => videoSubs.refresh());
+
 $('pickBtn').addEventListener('click', () => fileInput.click());
 dropzone.addEventListener('click', (e) => {
   if (e.target === dropzone || e.target.classList.contains('dropzone-inner')) fileInput.click();
@@ -171,6 +181,7 @@ $('convertBtn').addEventListener('click', async () => {
     width: Number($('width').value) || 0,
     dither: $('dither').checked,
     loop: $('loop').checked,
+    subtitles: videoSubs.getData(),
   };
   try {
     const data = await postJson('/api/convert', payload);
@@ -186,6 +197,7 @@ $('resetBtn').addEventListener('click', () => {
   fileInput.value = '';
   if (video.src) URL.revokeObjectURL(video.src);
   video.removeAttribute('src');
+  videoSubs.reset();
   editor.classList.add('hidden');
   resultSection.classList.add('hidden');
   dropzone.classList.remove('hidden');
@@ -195,13 +207,23 @@ $('resetBtn').addEventListener('click', () => {
 /* =========================================================
  * 連番画像モード
  * ========================================================= */
-const istate = { id: null, count: 0, srcWidth: 0, srcHeight: 0, urls: [] };
+const istate = { id: null, count: 0, srcWidth: 0, srcHeight: 0, urls: [], mainUrl: null };
 
 const imgDropzone = $('imgDropzone');
 const imgFileInput = $('imgFileInput');
 const imgEditor = $('imgEditor');
 const thumbs = $('thumbs');
 const imgMeta = $('imgMeta');
+const imgPreviewMain = $('imgPreviewMain');
+
+// 連番画像用 字幕エディタ。表示時間の既定はGIF全体（枚数 ÷ fps）。
+const imgSubs = createSubtitleEditor({
+  overlay: $('imgOverlay'),
+  listEl: $('imgSubList'),
+  addBtn: $('imgSubAdd'),
+  getDuration: () => istate.count / (Number($('imgFps').value) || 1),
+});
+imgPreviewMain.addEventListener('load', () => imgSubs.refresh());
 
 $('imgPickBtn').addEventListener('click', () => imgFileInput.click());
 imgDropzone.addEventListener('click', (e) => {
@@ -233,6 +255,10 @@ async function uploadImages(fileList) {
     istate.srcWidth = data.width;
     istate.srcHeight = data.height;
     renderThumbs(files);
+    // 1枚目を字幕配置用のメインプレビューに
+    if (istate.mainUrl) URL.revokeObjectURL(istate.mainUrl);
+    istate.mainUrl = URL.createObjectURL(files[0]);
+    imgPreviewMain.src = istate.mainUrl;
     imgMeta.textContent = `${data.count}枚 ／ 1枚目 ${data.width}×${data.height}px`;
 
     imgDropzone.classList.add('hidden');
@@ -277,6 +303,7 @@ $('imgConvertBtn').addEventListener('click', async () => {
     width: Number($('imgWidth').value) || 0,
     dither: $('imgDither').checked,
     loop: $('imgLoop').checked,
+    subtitles: imgSubs.getData(),
   };
   try {
     const data = await postJson('/api/convert-images', payload);
@@ -291,7 +318,10 @@ $('imgResetBtn').addEventListener('click', () => {
   istate.id = null;
   imgFileInput.value = '';
   clearThumbUrls();
+  if (istate.mainUrl) { URL.revokeObjectURL(istate.mainUrl); istate.mainUrl = null; }
+  imgPreviewMain.removeAttribute('src');
   thumbs.innerHTML = '';
+  imgSubs.reset();
   imgEditor.classList.add('hidden');
   resultSection.classList.add('hidden');
   imgDropzone.classList.remove('hidden');
@@ -328,4 +358,187 @@ function setupDnd(el, onFiles) {
   el.addEventListener('drop', (e) => {
     onFiles(Array.from(e.dataTransfer.files));
   });
+}
+
+const clamp01 = (n) => Math.min(1, Math.max(0, Number.isFinite(n) ? n : 0));
+
+/* =========================================================
+ * 字幕エディタ（動画・連番画像で共有）
+ *   - プレビュー上にドラッグ可能なテキストを重ねる
+ *   - 位置/サイズは「割合」で保持しWYSIWYG（出力px換算はサーバ側）
+ * ========================================================= */
+function createSubtitleEditor({ overlay, listEl, addBtn, getDuration }) {
+  const subs = [];
+
+  function add() {
+    const dur = getDuration() || 0;
+    const s = {
+      text: '字幕',
+      xFrac: 0.5,
+      yFrac: 0.88,
+      sizeFrac: 0.08,
+      color: '#ffffff',
+      outline: true,
+      outlineColor: '#000000',
+      startSec: 0,
+      endSec: Number(dur.toFixed(2)),
+      el: null,
+      row: null,
+    };
+    subs.push(s);
+    createOverlayEl(s);
+    createRow(s);
+    renderOverlay(s);
+    selectOnly(s);
+  }
+
+  function remove(s) {
+    const i = subs.indexOf(s);
+    if (i < 0) return;
+    subs.splice(i, 1);
+    if (s.el) s.el.remove();
+    if (s.row) s.row.remove();
+  }
+
+  function selectOnly(s) {
+    subs.forEach((o) => o.el && o.el.classList.toggle('selected', o === s));
+  }
+
+  function outlineShadow(color, w) {
+    const o = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        if (dx || dy) o.push(`${dx * w}px ${dy * w}px 0 ${color}`);
+    return o.join(',');
+  }
+
+  function renderOverlay(s) {
+    const el = s.el;
+    if (!el) return;
+    el.textContent = s.text || ' ';
+    el.style.left = s.xFrac * 100 + '%';
+    el.style.top = s.yFrac * 100 + '%';
+    const h = overlay.getBoundingClientRect().height || 0;
+    const fontPx = Math.max(6, h * s.sizeFrac);
+    el.style.fontSize = fontPx + 'px';
+    el.style.color = s.color;
+    el.style.textShadow = s.outline ? outlineShadow(s.outlineColor, Math.max(1, fontPx * 0.06)) : 'none';
+  }
+
+  function createOverlayEl(s) {
+    const el = document.createElement('div');
+    el.className = 'sub-overlay';
+    overlay.appendChild(el);
+    s.el = el;
+    makeDraggable(s);
+  }
+
+  function makeDraggable(s) {
+    const el = s.el;
+    let dragging = false;
+    const point = (e) => (e.touches ? e.touches[0] : e);
+    const onDown = (e) => {
+      dragging = true;
+      selectOnly(s);
+      e.preventDefault();
+    };
+    const onMove = (e) => {
+      if (!dragging) return;
+      const r = overlay.getBoundingClientRect();
+      const p = point(e);
+      s.xFrac = clamp01((p.clientX - r.left) / r.width);
+      s.yFrac = clamp01((p.clientY - r.top) / r.height);
+      renderOverlay(s);
+    };
+    const onUp = () => {
+      dragging = false;
+    };
+    el.addEventListener('mousedown', onDown);
+    el.addEventListener('touchstart', onDown, { passive: false });
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('touchend', onUp);
+  }
+
+  function createRow(s) {
+    const row = document.createElement('div');
+    row.className = 'sub-item';
+    row.innerHTML = `
+      <textarea rows="1" placeholder="字幕テキスト"></textarea>
+      <div class="sub-row">
+        <label>色 <input type="color" data-k="color" /></label>
+        <label><input type="checkbox" data-k="outline" /> 縁取り</label>
+        <label>縁色 <input type="color" data-k="outlineColor" /></label>
+        <label>サイズ <input type="range" min="0.02" max="0.2" step="0.005" data-k="sizeFrac" /></label>
+        <span class="sub-presets">
+          <button type="button" data-pos="top">上</button>
+          <button type="button" data-pos="mid">中</button>
+          <button type="button" data-pos="bottom">下</button>
+        </span>
+        <label>開始 <input type="number" min="0" step="0.1" data-k="startSec" />s</label>
+        <label>終了 <input type="number" min="0" step="0.1" data-k="endSec" />s</label>
+        <button type="button" class="sub-del">削除</button>
+      </div>`;
+    listEl.appendChild(row);
+    s.row = row;
+
+    const ta = row.querySelector('textarea');
+    ta.value = s.text;
+    ta.addEventListener('input', () => {
+      s.text = ta.value;
+      renderOverlay(s);
+    });
+
+    row.querySelectorAll('[data-k]').forEach((inp) => {
+      const k = inp.dataset.k;
+      if (inp.type === 'checkbox') inp.checked = s[k];
+      else inp.value = s[k];
+      inp.addEventListener('input', () => {
+        if (inp.type === 'checkbox') s[k] = inp.checked;
+        else if (inp.type === 'number' || inp.type === 'range') s[k] = Number(inp.value);
+        else s[k] = inp.value;
+        renderOverlay(s);
+      });
+    });
+
+    row.querySelectorAll('[data-pos]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        s.xFrac = 0.5;
+        s.yFrac = btn.dataset.pos === 'top' ? 0.12 : btn.dataset.pos === 'mid' ? 0.5 : 0.88;
+        renderOverlay(s);
+      });
+    });
+
+    row.querySelector('.sub-del').addEventListener('click', () => remove(s));
+  }
+
+  addBtn.addEventListener('click', add);
+
+  return {
+    getData() {
+      return subs
+        .filter((s) => (s.text || '').trim())
+        .map((s) => ({
+          text: s.text,
+          xFrac: s.xFrac,
+          yFrac: s.yFrac,
+          sizeFrac: s.sizeFrac,
+          color: s.color,
+          outline: s.outline,
+          outlineColor: s.outlineColor,
+          startSec: s.startSec,
+          endSec: s.endSec,
+        }));
+    },
+    reset() {
+      subs.splice(0).forEach((s) => {
+        if (s.el) s.el.remove();
+        if (s.row) s.row.remove();
+      });
+    },
+    refresh() {
+      subs.forEach(renderOverlay);
+    },
+  };
 }

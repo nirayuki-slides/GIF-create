@@ -19,9 +19,13 @@ GIFは256色のパレット形式なので、入力動画に最適化したパ�
 - fps（1秒あたりの枚数）/ 横幅 / ディザ / ループ
 - ※ GIFは全フレーム同寸法のため、画像のサイズは揃えてください
 
-共通：生成後にファイルサイズと寸法を表示、その場でプレビュー・ダウンロード
+**字幕（テキスト焼き込み）**（フェーズ3／動画・連番画像 両対応）
+- 複数の字幕を追加可能（テロップ）
+- プレビュー上でドラッグして位置決め（上/中央/下のプリセットも）
+- フォントサイズ / 文字色 / 縁取り（色つき）/ 表示開始・終了秒を個別設定
+- 日本語フォントは自動検出（後述）。`drawtext` で高品質に焼き込み
 
-> 今後の予定：字幕の焼き込み（フェーズ3）
+共通：生成後にファイルサイズと寸法を表示、その場でプレビュー・ダウンロード
 
 ## 必要なもの
 
@@ -38,6 +42,25 @@ GIFは256色のパレット形式なので、入力動画に最適化したパ�
 | Ubuntu / Debian | `sudo apt install ffmpeg` |
 
 インストール後、ターミナルで `ffmpeg -version` が表示されればOKです。
+
+### 字幕用フォント（任意）
+
+字幕機能を使うときだけ、日本語が出せるフォントが必要です。次の順で自動検出します。
+
+1. 環境変数 `GIF_FONT`（フォントファイルの絶対パス）
+2. `fc-match`（fontconfig。macOS/Linux）
+3. OS標準のフォント（Windowsのメイリオ/游ゴシック、macOSのヒラギノ、LinuxのNoto/IPA など）
+
+見つからない場合は、字幕変換時に案内が出ます。明示指定する例：
+
+```bash
+# macOS の例
+GIF_FONT="/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc" npm start
+# Linux で未導入なら
+sudo apt install fonts-noto-cjk
+```
+
+字幕を使わない変換はフォントが無くても動作します。
 
 ## 使い方
 
@@ -72,11 +95,13 @@ npm start
 ```
 server.js            Expressサーバ（静的配信 + API）
 lib/ffmpeg.js        変換コア ※全フェーズ共通
-                       twoPassGif()    : palettegen→paletteuse の2パス処理
-                       videoToGif()    : 動画入力
-                       imagesToGif()   : 連番画像入力
-                       normalizeFrames(): 画像を連番PNGに正規化
+                       twoPassGif()         : palettegen→paletteuse の2パス処理
+                       videoToGif()         : 動画入力
+                       imagesToGif()        : 連番画像入力
+                       normalizeFrames()    : 画像を連番PNGに正規化
+                       buildSubtitleFilters(): 字幕 drawtext フィルタ生成
 lib/ffmpeg-check.js  ffmpeg/ffprobe の存在チェック
+lib/font.js          字幕用フォントの自動検出
 public/              GUI（index.html / app.js / style.css）
 tmp/                 一時ファイル（自動生成・gitignore）
 start.sh             起動 + ブラウザ自動オープン
