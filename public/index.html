@@ -9,69 +9,124 @@
 <body>
   <header>
     <h1>🎞️ GIF作成ツール</h1>
-    <p class="sub">動画 → GIF（高画質・サイズ最適化／ローカル完結）</p>
+    <p class="sub">高画質・サイズ最適化／ローカル完結</p>
   </header>
 
+  <nav class="tabs">
+    <button type="button" class="tab active" data-mode="video">動画から</button>
+    <button type="button" class="tab" data-mode="images">連番画像から</button>
+  </nav>
+
   <main>
-    <!-- 1. 入力 -->
-    <section id="dropzone" class="card dropzone">
-      <input type="file" id="fileInput" accept="video/*" hidden />
-      <div class="dropzone-inner">
-        <p>動画をドラッグ&ドロップ、または</p>
-        <button type="button" id="pickBtn" class="btn">ファイルを選択</button>
-        <p class="hint">mp4 / mov / webm など</p>
-      </div>
-    </section>
-
-    <!-- 2. 編集 -->
-    <section id="editor" class="card hidden">
-      <div class="preview">
-        <video id="video" controls></video>
-        <div class="meta" id="meta"></div>
-      </div>
-
-      <div class="controls">
-        <fieldset>
-          <legend>トリミング</legend>
-          <div class="trim-row">
-            <label>開始 <span id="startLabel">0.00</span>s</label>
-            <input type="range" id="startRange" min="0" max="100" step="0.01" value="0" />
-            <button type="button" class="btn-sm" id="setStart">現在位置をIN</button>
-          </div>
-          <div class="trim-row">
-            <label>終了 <span id="endLabel">0.00</span>s</label>
-            <input type="range" id="endRange" min="0" max="100" step="0.01" value="100" />
-            <button type="button" class="btn-sm" id="setEnd">現在位置をOUT</button>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>出力設定</legend>
-          <div class="grid">
-            <label>fps
-              <input type="number" id="fps" min="1" max="60" value="15" />
-            </label>
-            <label>横幅(px)
-              <input type="number" id="width" min="16" max="4096" value="480" placeholder="元サイズ" />
-            </label>
-            <label class="check">
-              <input type="checkbox" id="dither" checked /> ディザ（階調滑らか）
-            </label>
-            <label class="check">
-              <input type="checkbox" id="loop" checked /> ループ再生
-            </label>
-          </div>
-          <p class="hint">横幅を小さく / ディザOFF でファイルサイズを削減できます。</p>
-        </fieldset>
-
-        <div class="actions">
-          <button type="button" id="convertBtn" class="btn btn-primary">GIFに変換</button>
-          <button type="button" id="resetBtn" class="btn-sm">別の動画</button>
+    <!-- ============ 動画モード ============ -->
+    <div id="videoMode">
+      <!-- 1. 入力 -->
+      <section id="dropzone" class="card dropzone">
+        <input type="file" id="fileInput" accept="video/*" hidden />
+        <div class="dropzone-inner">
+          <p>動画をドラッグ&ドロップ、または</p>
+          <button type="button" id="pickBtn" class="btn">ファイルを選択</button>
+          <p class="hint">mp4 / mov / webm など</p>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- 3. 結果 -->
+      <!-- 2. 編集 -->
+      <section id="editor" class="card hidden">
+        <div class="preview">
+          <video id="video" controls></video>
+          <div class="meta" id="meta"></div>
+        </div>
+
+        <div class="controls">
+          <fieldset>
+            <legend>トリミング</legend>
+            <div class="trim-row">
+              <label>開始 <span id="startLabel">0.00</span>s</label>
+              <input type="range" id="startRange" min="0" max="100" step="0.01" value="0" />
+              <button type="button" class="btn-sm" id="setStart">現在位置をIN</button>
+            </div>
+            <div class="trim-row">
+              <label>終了 <span id="endLabel">0.00</span>s</label>
+              <input type="range" id="endRange" min="0" max="100" step="0.01" value="100" />
+              <button type="button" class="btn-sm" id="setEnd">現在位置をOUT</button>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>出力設定</legend>
+            <div class="grid">
+              <label>fps
+                <input type="number" id="fps" min="1" max="60" value="15" />
+              </label>
+              <label>横幅(px)
+                <input type="number" id="width" min="16" max="4096" value="480" placeholder="元サイズ" />
+              </label>
+              <label class="check">
+                <input type="checkbox" id="dither" checked /> ディザ（階調滑らか）
+              </label>
+              <label class="check">
+                <input type="checkbox" id="loop" checked /> ループ再生
+              </label>
+            </div>
+            <p class="hint">横幅を小さく / ディザOFF でファイルサイズを削減できます。</p>
+          </fieldset>
+
+          <div class="actions">
+            <button type="button" id="convertBtn" class="btn btn-primary">GIFに変換</button>
+            <button type="button" id="resetBtn" class="btn-sm">別の動画</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ 連番画像モード ============ -->
+    <div id="imagesMode" class="hidden">
+      <!-- 1. 入力 -->
+      <section id="imgDropzone" class="card dropzone">
+        <input type="file" id="imgFileInput" accept="image/*" multiple hidden />
+        <div class="dropzone-inner">
+          <p>連番画像をまとめてドラッグ&ドロップ、または</p>
+          <button type="button" id="imgPickBtn" class="btn">画像を選択（複数可）</button>
+          <p class="hint">png / jpg / webp など・選択順がフレーム順になります</p>
+        </div>
+      </section>
+
+      <!-- 2. 編集 -->
+      <section id="imgEditor" class="card hidden">
+        <div class="preview">
+          <div id="thumbs" class="thumbs"></div>
+          <div class="meta" id="imgMeta"></div>
+        </div>
+
+        <div class="controls">
+          <fieldset>
+            <legend>出力設定</legend>
+            <div class="grid">
+              <label>fps（1秒あたりの枚数）
+                <input type="number" id="imgFps" min="1" max="60" value="10" />
+              </label>
+              <label>横幅(px)
+                <input type="number" id="imgWidth" min="16" max="4096" value="480" placeholder="元サイズ" />
+              </label>
+              <label class="check">
+                <input type="checkbox" id="imgDither" checked /> ディザ（階調滑らか）
+              </label>
+              <label class="check">
+                <input type="checkbox" id="imgLoop" checked /> ループ再生
+              </label>
+            </div>
+            <p class="hint">画像の寸法は揃えてください（GIFは全フレーム同サイズ）。fpsを下げると各画像が長く表示されます。</p>
+          </fieldset>
+
+          <div class="actions">
+            <button type="button" id="imgConvertBtn" class="btn btn-primary">GIFに変換</button>
+            <button type="button" id="imgResetBtn" class="btn-sm">選び直す</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============ 結果（共通） ============ -->
     <section id="result" class="card hidden">
       <h2>生成結果</h2>
       <div id="progress" class="progress hidden">変換中… <span class="spinner"></span></div>
