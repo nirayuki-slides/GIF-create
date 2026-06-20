@@ -1,0 +1,2 @@
+# Windows用batはShift_JIS(cp932)・CRLFで保持する（gitのEOL正規化を無効化）
+*.bat -text

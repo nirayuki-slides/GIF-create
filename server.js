@@ -101,10 +101,24 @@ function clamp(n, lo, hi) {
   return Math.min(hi, Math.max(lo, n));
 }
 
-/** drawtext に渡す色は名前 / 0xRRGGBB / #RRGGBB（+@alpha）のみ許可。 */
+/**
+ * drawtext 用に色を正規化する。ffmpegが解釈できる形だけを通し、それ以外は null。
+ * - #RGB → #RRGGBB に展開（ffmpegは3桁を受け付けないため）
+ * - #RRGGBB / #RRGGBBAA はそのまま
+ * - 色名（任意で @alpha）はそのまま（例: white, black@0.5）
+ */
 function sanitizeColor(c) {
   if (typeof c !== 'string') return null;
-  return /^[#0-9A-Za-z@.]+$/.test(c) ? c : null;
+  const s = c.trim();
+  const short = s.match(/^#([0-9a-fA-F]{3})$/);
+  if (short) {
+    const [r, g, b] = short[1];
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  if (/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) return s;
+  if (/^0x[0-9a-fA-F]{6,8}$/.test(s)) return s;
+  if (/^[A-Za-z]+(@[0-9.]+)?$/.test(s)) return s; // 色名（+任意のalpha）
+  return null;
 }
 
 /** 出力GIFの高さ(px)を、指定横幅と元アスペクト比から求める。 */
@@ -283,7 +297,11 @@ app.post('/api/convert-images', async (req, res) => {
     const subs = await buildSubtitles(subtitles, outH, outId);
     cleanupSubs = subs.cleanup;
 
-    const { pattern } = await normalizeFrames(group.paths, framesDir);
+    // 全フレームを1枚目の解像度に揃える（バラバラだとGIF化で落ちるため）
+    const { pattern } = await normalizeFrames(group.paths, framesDir, {
+      width: group.width,
+      height: group.height,
+    });
     const { size } = await imagesToGif({
       pattern,
       palettePath,
