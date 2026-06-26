@@ -1,14 +1,23 @@
 {
   "name": "gif-create",
-  "version": "0.1.0",
-  "description": "ローカルで動く個人用GIF作成ツール（動画→GIF / 高画質・サイズ最適化）",
+  "version": "1.0.0",
+  "description": "ブラウザ内で動く個人用GIF作成ツール（動画/連番画像→GIF・高画質・サイズ最適化）。GitHub Pages 完全静的・サーバー不要。",
   "type": "module",
-  "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start:legacy": "node server.js"
   },
   "license": "MIT",
   "dependencies": {
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@ffmpeg/util": "0.12.2"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
+  },
+  "optionalDependencies": {
     "express": "^4.19.2",
     "multer": "^1.4.5-lts.1"
   }
